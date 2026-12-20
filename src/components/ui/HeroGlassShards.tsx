@@ -20,15 +20,22 @@ interface Point2D {
   y: number;
 }
 
+interface LiquidGeometry {
+  desktopPath: string;
+  mobilePath: string;
+  normalizedPath: string;
+  centerPctX: number;
+  centerPctY: number;
+}
+
 /**
  * Convert a closed loop of points into a smooth cubic Bezier SVG path (Catmull-Rom spline).
- * Guarantees continuous C1 tangents so the liquid meniscus never shows sharp kinks.
  */
-function pointsToSmoothClosedPath(pts: Point2D[], tension = 0.22): string {
+function pointsToSmoothClosedPath(pts: Point2D[], tension = 0.22, decimals = 1): string {
   const n = pts.length;
   if (n < 3) return '';
 
-  let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  let d = `M ${pts[0].x.toFixed(decimals)},${pts[0].y.toFixed(decimals)}`;
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n];
     const p1 = pts[i];
@@ -40,49 +47,44 @@ function pointsToSmoothClosedPath(pts: Point2D[], tension = 0.22): string {
     const cp2x = p2.x - (p3.x - p1.x) * tension;
     const cp2y = p2.y - (p3.y - p1.y) * tension;
 
-    d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+    d += ` C ${cp1x.toFixed(decimals)},${cp1y.toFixed(decimals)} ${cp2x.toFixed(decimals)},${cp2y.toFixed(decimals)} ${p2.x.toFixed(decimals)},${p2.y.toFixed(decimals)}`;
   }
   return `${d} Z`;
 }
 
 /**
- * Generate a single organic trapped-water sheet that slowly roams along the
- * container boundaries and spreads naturally across the full frame.
+ * Generate the organic roaming liquid boundary in desktop, mobile, and normalized (0..1) space.
  */
-function buildRoamingLiquidPath(
-  width: number,
-  height: number,
+function buildLiquidGeometry(
   tourPhase: number,
   ripplePhase: number,
   shakeEnergy: number,
   sloshX: number,
   sloshY: number
-): string {
+): LiquidGeometry {
   const numPts = 12;
 
-  // Center of the liquid sheet glides slowly along the outer perimeter/boundaries
-  const cx =
-    width * 0.5 +
-    width * 0.38 * Math.cos(tourPhase) +
-    width * 0.08 * Math.sin(tourPhase * 1.7) +
-    sloshX * 2.2;
-  const cy =
-    height * 0.5 +
-    height * 0.36 * Math.sin(tourPhase * 0.82) +
-    height * 0.08 * Math.cos(tourPhase * 1.45) +
-    sloshY * 1.8;
+  const normCx =
+    0.5 +
+    0.38 * Math.cos(tourPhase) +
+    0.08 * Math.sin(tourPhase * 1.7) +
+    (sloshX * 2.2) / 1200;
+  const normCy =
+    0.5 +
+    0.36 * Math.sin(tourPhase * 0.82) +
+    0.08 * Math.cos(tourPhase * 1.45) +
+    (sloshY * 1.8) / 620;
 
-  // Large organic radii so the liquid spans and spreads across different regions of the frame
-  const baseRx = width * (0.44 + 0.08 * Math.sin(tourPhase * 0.63));
-  const baseRy = height * (0.46 + 0.09 * Math.cos(tourPhase * 0.71));
-
+  const baseRx = 0.44 + 0.08 * Math.sin(tourPhase * 0.63);
+  const baseRy = 0.46 + 0.09 * Math.cos(tourPhase * 0.71);
   const rippleAmp = 0.045 + shakeEnergy * 0.14;
-  const pts: Point2D[] = [];
+
+  const normPts: Point2D[] = [];
+  const desktopPts: Point2D[] = [];
+  const mobilePts: Point2D[] = [];
 
   for (let i = 0; i < numPts; i++) {
     const theta = (i / numPts) * Math.PI * 2;
-
-    // Low-order surface-tension harmonics for natural spreading & boundary hugging
     const organicStretch =
       1 +
       0.16 * Math.cos(2 * theta - tourPhase * 0.9) +
@@ -90,17 +92,76 @@ function buildRoamingLiquidPath(
       rippleAmp * Math.sin(4 * theta - ripplePhase) +
       rippleAmp * 0.6 * Math.cos(2 * theta + ripplePhase * 1.35);
 
-    pts.push({
-      x: cx + baseRx * organicStretch * Math.cos(theta),
-      y: cy + baseRy * organicStretch * Math.sin(theta),
-    });
+    const nx = normCx + baseRx * organicStretch * Math.cos(theta);
+    const ny = normCy + baseRy * organicStretch * Math.sin(theta);
+
+    normPts.push({ x: nx, y: ny });
+    desktopPts.push({ x: nx * 1200, y: ny * 620 });
+    mobilePts.push({ x: nx * 700, y: ny * 900 });
   }
 
-  return pointsToSmoothClosedPath(pts);
+  return {
+    desktopPath: pointsToSmoothClosedPath(desktopPts, 0.22, 1),
+    mobilePath: pointsToSmoothClosedPath(mobilePts, 0.22, 1),
+    normalizedPath: pointsToSmoothClosedPath(normPts, 0.22, 4),
+    centerPctX: Math.max(0, Math.min(100, normCx * 100)),
+    centerPctY: Math.max(0, Math.min(100, normCy * 100)),
+  };
 }
 
-const INITIAL_DESKTOP_LIQUID = buildRoamingLiquidPath(1200, 620, 0.4, 0, 0, 0, 0);
-const INITIAL_MOBILE_LIQUID = buildRoamingLiquidPath(700, 900, 0.4, 0, 0, 0, 0);
+const INITIAL_GEOMETRY = buildLiquidGeometry(0.4, 0, 0, 0, 0);
+
+interface HeroTextBlockProps {
+  /** Keeps CTA button spacing identical on the magnified overlay without duplicating interactive controls */
+  showSpacerForButtons?: boolean;
+}
+
+const HeroTextBlock: React.FC<HeroTextBlockProps> = ({ showSpacerForButtons = false }) => (
+  <>
+    {/* Upper Region */}
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <div>
+          <span className="inline-flex items-center font-mono text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] px-3.5 py-1.5 rounded-full bg-[#07142C]/75 border border-[#00D2FF]/55 text-[#5CE1FF] shadow-[0_0_16px_rgba(0,210,255,0.28)]">
+            COMPUTER ENGINEER
+          </span>
+        </div>
+        <p className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.08em] text-slate-200/90 leading-relaxed">
+          FULL STACK DEVELOPER <span className="text-[#00D2FF]/80 mx-1">•</span>{' '}
+          SOFTWARE DEVELOPER <span className="text-[#00D2FF]/80 mx-1">•</span>{' '}
+          AI APPLICATION DEVELOPER
+        </p>
+      </div>
+
+      <div className="space-y-3 pt-1">
+        <h1 className="font-display font-black text-4xl sm:text-5xl lg:text-[3.5rem] tracking-tight text-white leading-[1.05] max-w-lg drop-shadow-[0_2px_14px_rgba(0,0,0,0.35)]">
+          Swayam Kiran Prabhu
+        </h1>
+        <p className="font-display text-lg sm:text-xl lg:text-[1.35rem] text-slate-100 font-semibold tracking-tight leading-snug max-w-xl">
+          Computer Engineer building software, AI &amp; intelligent systems.
+        </p>
+      </div>
+    </div>
+
+    {/* Lower Region */}
+    <div className="pt-8 md:pt-12 space-y-5">
+      <p className="text-slate-200/90 text-sm sm:text-base font-sans leading-relaxed max-w-xl">
+        Undergraduate engineer at Padre Conceicao College of Engineering learning through building real systems — from full-stack web architectures and deep learning models to agentic LLM workflows.
+      </p>
+
+      {/* Button row space (kept steady & unmagnified in the interactive layer) */}
+      {showSpacerForButtons && (
+        <div className="h-[46px] pt-1" aria-hidden="true" />
+      )}
+
+      {/* Footer Location Line */}
+      <div className="pt-3.5 border-t border-white/15 flex items-center gap-2 font-mono text-xs text-slate-300/90">
+        <MapPin className="w-3.5 h-3.5 text-slate-300/80 shrink-0" />
+        <span>Goa, India</span>
+      </div>
+    </div>
+  </>
+);
 
 export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
   onOpenResumeModal,
@@ -109,6 +170,9 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const desktopPathsRef = useRef<(SVGPathElement | null)[]>([]);
   const mobilePathsRef = useRef<(SVGPathElement | null)[]>([]);
+  const insideClipPathRef = useRef<SVGPathElement | null>(null);
+  const outsideClipPathRef = useRef<SVGPathElement | null>(null);
+  const magnifiedScaleRef = useRef<HTMLDivElement | null>(null);
   const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
@@ -220,37 +284,29 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
       sloshTargetX *= Math.pow(0.12, dt);
       sloshTargetY *= Math.pow(0.12, dt);
 
-      // Very slow natural boundary tour at rest / on laptop (~0.14 rad/s); faster when shaken on phone
       tourPhase += dt * (0.14 + shakeEnergy * 1.15);
-      // Gentle surface ripple at rest (0.75 rad/s); rapid slosh when shaken (up to ~6.2 rad/s)
       ripplePhase += dt * (0.75 + shakeEnergy * 5.4);
 
-      const desktopPath = buildRoamingLiquidPath(
-        1200,
-        620,
-        tourPhase,
-        ripplePhase,
-        shakeEnergy,
-        sloshX,
-        sloshY
-      );
+      const geom = buildLiquidGeometry(tourPhase, ripplePhase, shakeEnergy, sloshX, sloshY);
+
       for (const pathEl of desktopPathsRef.current) {
-        if (pathEl) pathEl.setAttribute('d', desktopPath);
+        if (pathEl) pathEl.setAttribute('d', geom.desktopPath);
       }
-
-      const mobilePath = buildRoamingLiquidPath(
-        700,
-        900,
-        tourPhase,
-        ripplePhase,
-        shakeEnergy,
-        sloshX,
-        sloshY
-      );
       for (const pathEl of mobilePathsRef.current) {
-        if (pathEl) pathEl.setAttribute('d', mobilePath);
+        if (pathEl) pathEl.setAttribute('d', geom.mobilePath);
       }
-
+      if (insideClipPathRef.current) {
+        insideClipPathRef.current.setAttribute('d', geom.normalizedPath);
+      }
+      if (outsideClipPathRef.current) {
+        outsideClipPathRef.current.setAttribute(
+          'd',
+          `M 0,0 L 1,0 L 1,1 L 0,1 Z ${geom.normalizedPath}`
+        );
+      }
+      if (magnifiedScaleRef.current) {
+        magnifiedScaleRef.current.style.transformOrigin = `${geom.centerPctX.toFixed(1)}% ${geom.centerPctY.toFixed(1)}%`;
+      }
       if (displacementRef.current) {
         const scale = 14 + Math.sin(ripplePhase * 0.7) * 2.5 + shakeEnergy * 20;
         displacementRef.current.setAttribute('scale', scale.toFixed(1));
@@ -292,7 +348,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
       transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
       className="relative w-full max-w-6xl mx-auto rounded-[28px] sm:rounded-[32px] overflow-hidden border border-white/25 water-glass-pane shadow-[0_24px_70px_rgba(0,0,0,0.5),inset_0_1.5px_1px_rgba(255,255,255,0.45),inset_0_-1.5px_2px_rgba(255,255,255,0.12),inset_1.5px_0_2px_rgba(255,255,255,0.2),inset_-1.5px_0_2px_rgba(0,210,255,0.18)]"
     >
-      {/* Hidden SVG Filter for Optical Trapped-Water Refraction (Chromium) */}
+      {/* Hidden SVG Filter & Normalized ClipPaths for Text-Only Lens Magnification */}
       <svg
         width="0"
         height="0"
@@ -325,6 +381,18 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
               yChannelSelector="G"
             />
           </filter>
+
+          <clipPath id="liquidInsideClip" clipPathUnits="objectBoundingBox">
+            <path ref={insideClipPathRef} d={INITIAL_GEOMETRY.normalizedPath} />
+          </clipPath>
+
+          <clipPath id="liquidOutsideClip" clipPathUnits="objectBoundingBox">
+            <path
+              ref={outsideClipPathRef}
+              clipRule="evenodd"
+              d={`M 0,0 L 1,0 L 1,1 L 0,1 Z ${INITIAL_GEOMETRY.normalizedPath}`}
+            />
+          </clipPath>
         </defs>
       </svg>
 
@@ -373,7 +441,6 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
           <filter id="maskFeather" x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="44" />
           </filter>
-          {/* Soft-dim the meniscus rim behind the text block so it never slashes through typography */}
           <mask id="desktopTextSafeMask" maskUnits="userSpaceOnUse">
             <rect x="0" y="0" width="1200" height="620" fill="white" />
             <rect
@@ -388,19 +455,16 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
           </mask>
         </defs>
 
-        {/* Subtle Refractive Water Body Tint */}
         <path
           ref={(el) => { desktopPathsRef.current[0] = el; }}
-          d={INITIAL_DESKTOP_LIQUID}
+          d={INITIAL_GEOMETRY.desktopPath}
           fill="url(#liquidBodySheen)"
         />
 
-        {/* Meniscus Rim Layers (bright along outer boundaries & negative space, softly dimmed behind text) */}
         <g mask="url(#desktopTextSafeMask)">
-          {/* Depth / Refraction Shadow under Meniscus */}
           <path
             ref={(el) => { desktopPathsRef.current[1] = el; }}
-            d={INITIAL_DESKTOP_LIQUID}
+            d={INITIAL_GEOMETRY.desktopPath}
             transform="translate(1.5, 2.5)"
             fill="none"
             stroke="rgba(3, 8, 22, 0.45)"
@@ -408,32 +472,26 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
             strokeLinecap="round"
             filter="url(#meniscusGlow)"
           />
-
-          {/* Soft Cyan Water-Lens Halo */}
           <path
             ref={(el) => { desktopPathsRef.current[2] = el; }}
-            d={INITIAL_DESKTOP_LIQUID}
+            d={INITIAL_GEOMETRY.desktopPath}
             fill="none"
             stroke="rgba(165, 243, 252, 0.24)"
             strokeWidth="6"
             strokeLinecap="round"
             filter="url(#meniscusGlow)"
           />
-
-          {/* Crisp Specular Rim Highlight */}
           <path
             ref={(el) => { desktopPathsRef.current[3] = el; }}
-            d={INITIAL_DESKTOP_LIQUID}
+            d={INITIAL_GEOMETRY.desktopPath}
             fill="none"
             stroke="url(#meniscusSpecular)"
             strokeWidth="1.75"
             strokeLinecap="round"
           />
-
-          {/* Subtle Secondary Double-Pane Glass Edge */}
           <path
             ref={(el) => { desktopPathsRef.current[4] = el; }}
-            d={INITIAL_DESKTOP_LIQUID}
+            d={INITIAL_GEOMETRY.desktopPath}
             transform="translate(-1.5, -2.5)"
             fill="none"
             stroke="rgba(255, 255, 255, 0.18)"
@@ -469,13 +527,13 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
         </defs>
         <path
           ref={(el) => { mobilePathsRef.current[0] = el; }}
-          d={INITIAL_MOBILE_LIQUID}
+          d={INITIAL_GEOMETRY.mobilePath}
           fill="rgba(125, 211, 252, 0.06)"
         />
         <g mask="url(#mobileTextSafeMask)">
           <path
             ref={(el) => { mobilePathsRef.current[1] = el; }}
-            d={INITIAL_MOBILE_LIQUID}
+            d={INITIAL_GEOMETRY.mobilePath}
             transform="translate(1, 2)"
             fill="none"
             stroke="rgba(3, 8, 22, 0.45)"
@@ -483,7 +541,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
           />
           <path
             ref={(el) => { mobilePathsRef.current[2] = el; }}
-            d={INITIAL_MOBILE_LIQUID}
+            d={INITIAL_GEOMETRY.mobilePath}
             fill="none"
             stroke="rgba(255, 255, 255, 0.72)"
             strokeWidth="1.6"
@@ -491,43 +549,76 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
         </g>
       </svg>
 
-      {/* Main Content Grid */}
-      <div className="relative z-20 w-full grid grid-cols-1 md:grid-cols-12 min-h-[540px] lg:min-h-[580px]">
-        {/* LEFT COLUMN: Identity, Tagline, Bio, CTAs & Location */}
+      {/* LAYER 1: Base 1x Text (clipped outside the liquid bubble so there is zero double-vision) */}
+      <div
+        style={shouldReduceMotion ? undefined : { clipPath: 'url(#liquidOutsideClip)' }}
+        className="relative z-20 w-full grid grid-cols-1 md:grid-cols-12 min-h-[540px] lg:min-h-[580px] pointer-events-none"
+      >
         <div className="md:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-12">
-          {/* Upper Region */}
-          <div className="space-y-4">
-            <div className="space-y-3">
-              <div>
-                <span className="inline-flex items-center font-mono text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] px-3.5 py-1.5 rounded-full bg-[#07142C]/75 border border-[#00D2FF]/55 text-[#5CE1FF] shadow-[0_0_16px_rgba(0,210,255,0.28)]">
-                  COMPUTER ENGINEER
-                </span>
-              </div>
-              <p className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.08em] text-slate-200/90 leading-relaxed">
-                FULL STACK DEVELOPER <span className="text-[#00D2FF]/80 mx-1">•</span>{' '}
-                SOFTWARE DEVELOPER <span className="text-[#00D2FF]/80 mx-1">•</span>{' '}
-                AI APPLICATION DEVELOPER
-              </p>
-            </div>
+          <HeroTextBlock showSpacerForButtons />
+        </div>
+        <div
+          aria-hidden="true"
+          className="md:col-span-5 relative flex items-center justify-center p-6 sm:p-8 lg:p-10 opacity-0 pointer-events-none"
+        >
+          <div className="w-full max-w-[330px] aspect-[4/5]" />
+        </div>
+      </div>
 
-            <div className="space-y-3 pt-1">
-              <h1 className="font-display font-black text-4xl sm:text-5xl lg:text-[3.5rem] tracking-tight text-white leading-[1.05] max-w-lg drop-shadow-[0_2px_14px_rgba(0,0,0,0.35)]">
-                Swayam Kiran Prabhu
-              </h1>
-              <p className="font-display text-lg sm:text-xl lg:text-[1.35rem] text-slate-100 font-semibold tracking-tight leading-snug max-w-xl">
-                Computer Engineer building software, AI &amp; intelligent systems.
-              </p>
+      {/* LAYER 2: Magnified 1.055x Text (clipped strictly inside the liquid bubble; portrait excluded) */}
+      {!shouldReduceMotion && (
+        <div
+          aria-hidden="true"
+          style={{ clipPath: 'url(#liquidInsideClip)' }}
+          className="absolute inset-0 z-20 w-full grid grid-cols-1 md:grid-cols-12 min-h-[540px] lg:min-h-[580px] pointer-events-none select-none"
+        >
+          <div
+            ref={magnifiedScaleRef}
+            style={{
+              transform: 'scale(1.055)',
+              transformOrigin: `${INITIAL_GEOMETRY.centerPctX}% ${INITIAL_GEOMETRY.centerPctY}%`,
+            }}
+            className="md:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-12"
+          >
+            <HeroTextBlock showSpacerForButtons />
+          </div>
+          <div className="md:col-span-5" />
+        </div>
+      )}
+
+      {/* LAYER 3: Interactive CTAs & Unmagnified Portrait */}
+      <div className="absolute inset-0 z-30 w-full grid grid-cols-1 md:grid-cols-12 min-h-[540px] lg:min-h-[580px] pointer-events-none">
+        <div className="md:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-12">
+          {/* Invisible spacer matching upper region */}
+          <div className="opacity-0 pointer-events-none" aria-hidden="true">
+            <div className="space-y-4">
+              <div className="space-y-3">
+                <div className="h-[28px]" />
+                <p className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.08em] leading-relaxed">
+                  FULL STACK DEVELOPER • SOFTWARE DEVELOPER • AI APPLICATION DEVELOPER
+                </p>
+              </div>
+              <div className="space-y-3 pt-1">
+                <h1 className="font-display font-black text-4xl sm:text-5xl lg:text-[3.5rem] tracking-tight leading-[1.05] max-w-lg">
+                  Swayam Kiran Prabhu
+                </h1>
+                <p className="font-display text-lg sm:text-xl lg:text-[1.35rem] font-semibold tracking-tight leading-snug max-w-xl">
+                  Computer Engineer building software, AI &amp; intelligent systems.
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Lower Region */}
+          {/* Interactive CTA Row positioned identically above location footer */}
           <div className="pt-8 md:pt-12 space-y-5">
-            <p className="text-slate-200/90 text-sm sm:text-base font-sans leading-relaxed max-w-xl">
+            <p
+              className="opacity-0 pointer-events-none text-sm sm:text-base font-sans leading-relaxed max-w-xl"
+              aria-hidden="true"
+            >
               Undergraduate engineer at Padre Conceicao College of Engineering learning through building real systems — from full-stack web architectures and deep learning models to agentic LLM workflows.
             </p>
 
-            {/* Action CTAs */}
-            <div className="flex items-center gap-3 sm:gap-3.5 flex-wrap pt-1">
+            <div className="flex items-center gap-3 sm:gap-3.5 flex-wrap pt-1 pointer-events-auto">
               <ShimmerButton
                 onClick={() => scrollToSection('work')}
                 variant="primary"
@@ -570,23 +661,20 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
               </div>
             </div>
 
-            {/* Footer Location Line */}
-            <div className="pt-3.5 border-t border-white/15 flex items-center gap-2 font-mono text-xs text-slate-300/90">
-              <MapPin className="w-3.5 h-3.5 text-slate-300/80 shrink-0" />
+            <div className="pt-3.5 border-t border-transparent flex items-center gap-2 font-mono text-xs opacity-0 pointer-events-none" aria-hidden="true">
               <span>Goa, India</span>
             </div>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Rounded Portrait Card */}
-        <div className="md:col-span-5 relative flex items-center justify-center p-6 sm:p-8 lg:p-10">
+        {/* RIGHT COLUMN: Rounded Portrait Card (Never Magnified) */}
+        <div className="md:col-span-5 relative flex items-center justify-center p-6 sm:p-8 lg:p-10 pointer-events-auto">
           <div className="relative w-full max-w-[330px] aspect-[4/5] rounded-2xl overflow-hidden border border-white/25 bg-[#050B1A]/80 shadow-[0_20px_55px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.35)]">
             <SecurePortrait
               src={`${import.meta.env.BASE_URL}swayam.jpeg`}
               alt="Swayam Kiran Prabhu"
               className="w-full h-full filter contrast-[1.03] transition-transform duration-700 hover:scale-[1.02]"
             />
-            {/* Subtle Glass Rim Overlay on Portrait */}
             <div
               aria-hidden="true"
               className="absolute inset-0 rounded-2xl pointer-events-none shadow-[inset_0_1px_2px_rgba(255,255,255,0.35),inset_0_-2px_6px_rgba(0,0,0,0.35)]"
