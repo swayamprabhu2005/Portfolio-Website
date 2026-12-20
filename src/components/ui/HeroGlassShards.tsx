@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
 import {
   ArrowDown,
@@ -15,27 +15,209 @@ interface HeroGlassShardsProps {
   scrollToSection: (id: string) => void;
 }
 
-/**
- * Single continuous organic S-curve meniscus path sweeping across the middle
- * (below tagline, above bio) and curving upward between the left column and portrait.
- */
 const MENISCUS_PATH_DESKTOP =
   'M -10,392 C 135,396 175,332 285,340 C 398,348 424,382 522,340 C 606,304 668,334 712,268 C 750,210 698,118 746,48 C 764,22 778,8 786,-8';
 
 const MENISCUS_PATH_MOBILE =
   'M -10,24 C 120,44 220,6 340,28 C 460,48 580,10 710,26';
 
+/** Build an organic travelling-wave desktop meniscus path for the current phase & shake state. */
+function buildDesktopMeniscusPath(phase: number, ampY: number, ampX: number, sloshX: number): string {
+  const wave = (idx: number) =>
+    ampY * (Math.sin(phase - idx * 0.68) + 0.42 * Math.cos(phase * 1.37 + idx * 0.95));
+  const sway = (idx: number) =>
+    ampX * Math.sin(phase * 0.85 + idx * 0.75) + sloshX;
+
+  const y0 = (392 + wave(0)).toFixed(1);
+  const y1 = (396 + wave(1)).toFixed(1);
+  const y2 = (332 + wave(2)).toFixed(1);
+  const y3 = (340 + wave(3)).toFixed(1);
+  const y4 = (348 + wave(4)).toFixed(1);
+  const y5 = (382 + wave(5)).toFixed(1);
+  const y6 = (340 + wave(6)).toFixed(1);
+  const y7 = (304 + wave(7)).toFixed(1);
+  const y8 = (334 + wave(8)).toFixed(1);
+  const x9 = (712 + sway(1)).toFixed(1);
+  const y9 = (268 + wave(9) * 0.75).toFixed(1);
+  const x10 = (750 + sway(2) * 0.85).toFixed(1);
+  const y10 = (210 + wave(10) * 0.6).toFixed(1);
+  const x11 = (698 + sway(3) * 0.7).toFixed(1);
+  const y11 = (118 + wave(11) * 0.5).toFixed(1);
+  const x12 = (746 + sway(4) * 0.5).toFixed(1);
+  const y12 = (48 + wave(12) * 0.35).toFixed(1);
+  const x13 = (764 + sway(5) * 0.35).toFixed(1);
+  const x14 = (778 + sway(6) * 0.2).toFixed(1);
+  const x15 = (786 + sway(7) * 0.1).toFixed(1);
+
+  return `M -10,${y0} C 135,${y1} 175,${y2} 285,${y3} C 398,${y4} 424,${y5} 522,${y6} C 606,${y7} 668,${y8} ${x9},${y9} C ${x10},${y10} ${x11},${y11} ${x12},${y12} C ${x13},22 ${x14},8 ${x15},-8`;
+}
+
+/** Build an organic travelling-wave mobile meniscus path for the current phase & shake state. */
+function buildMobileMeniscusPath(phase: number, ampY: number): string {
+  const mAmp = ampY * 0.85;
+  const wave = (idx: number) =>
+    mAmp * (Math.sin(phase - idx * 0.85) + 0.35 * Math.cos(phase * 1.3 + idx));
+
+  const y0 = (24 + wave(0) * 0.5).toFixed(1);
+  const y1 = (44 + wave(1)).toFixed(1);
+  const y2 = (6 + wave(2)).toFixed(1);
+  const y3 = (28 + wave(3)).toFixed(1);
+  const y4 = (48 + wave(4)).toFixed(1);
+  const y5 = (10 + wave(5)).toFixed(1);
+  const y6 = (26 + wave(6) * 0.5).toFixed(1);
+
+  return `M -10,${y0} C 120,${y1} 220,${y2} 340,${y3} C 460,${y4} 580,${y5} 710,${y6}`;
+}
+
 export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
   onOpenResumeModal,
   scrollToSection,
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const desktopPathsRef = useRef<(SVGPathElement | null)[]>([]);
+  const mobilePathsRef = useRef<(SVGPathElement | null)[]>([]);
+  const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
   const driftX = useSpring(rawX, { stiffness: 90, damping: 24, mass: 0.8 });
   const driftY = useSpring(rawY, { stiffness: 90, damping: 24, mass: 0.8 });
+
+  useEffect(() => {
+    if (shouldReduceMotion) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let phase = 0;
+    let shakeEnergy = 0;
+    let targetShake = 0;
+    let sloshTargetX = 0;
+    let sloshX = 0;
+
+    // Low-pass gravity baseline for devices that only report accelerationIncludingGravity
+    let gravX = 0;
+    let gravY = 0;
+    let gravZ = 0;
+    let hasGravityBaseline = false;
+
+    const handleDeviceMotion = (e: DeviceMotionEvent) => {
+      const acc = e.acceleration;
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+
+      if (acc && acc.x !== null && acc.y !== null && acc.z !== null) {
+        ax = acc.x;
+        ay = acc.y;
+        az = acc.z;
+      } else if (e.accelerationIncludingGravity) {
+        const g = e.accelerationIncludingGravity;
+        const gx = g.x ?? 0;
+        const gy = g.y ?? 0;
+        const gz = g.z ?? 0;
+        if (!hasGravityBaseline) {
+          gravX = gx;
+          gravY = gy;
+          gravZ = gz;
+          hasGravityBaseline = true;
+        } else {
+          const alpha = 0.85;
+          gravX = alpha * gravX + (1 - alpha) * gx;
+          gravY = alpha * gravY + (1 - alpha) * gy;
+          gravZ = alpha * gravZ + (1 - alpha) * gz;
+        }
+        ax = gx - gravX;
+        ay = gy - gravY;
+        az = gz - gravZ;
+      }
+
+      const magnitude = Math.hypot(ax, ay, az);
+      // Ignore tiny sensor noise (< 1.2 m/s^2); scale up to 1.0 for vigorous shakes (~16 m/s^2)
+      if (magnitude > 1.2) {
+        const normalized = Math.min(1, (magnitude - 1.2) / 14.5);
+        if (normalized > targetShake) {
+          targetShake = normalized;
+        }
+        sloshTargetX = Math.max(-18, Math.min(18, ax * 1.4));
+      }
+    };
+
+    const attachMotionListener = () => {
+      window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
+    };
+
+    // Android Chrome & most browsers allow devicemotion immediately; iOS 13+ requires a gesture
+    const DeviceMotionCtor = window.DeviceMotionEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    } | undefined;
+
+    let permissionRequested = false;
+    const handleFirstInteraction = () => {
+      if (permissionRequested || !DeviceMotionCtor?.requestPermission) return;
+      permissionRequested = true;
+      DeviceMotionCtor.requestPermission()
+        .then((state) => {
+          if (state === 'granted') attachMotionListener();
+        })
+        .catch(() => {
+          // Permission denied or unsupported; natural slow wave continues
+        });
+    };
+
+    if (DeviceMotionCtor && typeof DeviceMotionCtor.requestPermission === 'function') {
+      window.addEventListener('pointerdown', handleFirstInteraction, { once: true, passive: true });
+    } else if (typeof window.DeviceMotionEvent !== 'undefined') {
+      attachMotionListener();
+    }
+
+    const animate = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // Fast attack when shaken, smooth natural damping back to calm baseline
+      if (targetShake > shakeEnergy) {
+        shakeEnergy += (targetShake - shakeEnergy) * Math.min(1, dt * 12);
+      } else {
+        shakeEnergy += (targetShake - shakeEnergy) * Math.min(1, dt * 2.2);
+      }
+      targetShake *= Math.pow(0.18, dt);
+      sloshX += (sloshTargetX - sloshX) * Math.min(1, dt * 8);
+      sloshTargetX *= Math.pow(0.12, dt);
+
+      // Slow natural pace at rest / on laptop (0.9 rad/s); faster when shaken on phone (up to ~5.9 rad/s)
+      const speed = 0.9 + shakeEnergy * 5.0;
+      phase += dt * speed;
+
+      const ampY = 5.5 + shakeEnergy * 16.5;
+      const ampX = 3.5 + shakeEnergy * 13.5;
+
+      const desktopPath = buildDesktopMeniscusPath(phase, ampY, ampX, sloshX);
+      for (const pathEl of desktopPathsRef.current) {
+        if (pathEl) pathEl.setAttribute('d', desktopPath);
+      }
+
+      const mobilePath = buildMobileMeniscusPath(phase, ampY);
+      for (const pathEl of mobilePathsRef.current) {
+        if (pathEl) pathEl.setAttribute('d', mobilePath);
+      }
+
+      if (displacementRef.current) {
+        const scale = 14 + Math.sin(phase * 0.7) * 2.5 + shakeEnergy * 18;
+        displacementRef.current.setAttribute('scale', scale.toFixed(1));
+      }
+
+      rafId = requestAnimationFrame(animate);
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('devicemotion', handleDeviceMotion);
+      window.removeEventListener('pointerdown', handleFirstInteraction);
+    };
+  }, [shouldReduceMotion]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (shouldReduceMotion || !cardRef.current) return;
@@ -86,6 +268,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
             />
             <feGaussianBlur in="noise" stdDeviation="14" result="smoothNoise" />
             <feDisplacementMap
+              ref={displacementRef}
               in="SourceGraphic"
               in2="smoothNoise"
               scale="16"
@@ -137,6 +320,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Depth / Refraction Shadow under Meniscus */}
         <path
+          ref={(el) => { desktopPathsRef.current[0] = el; }}
           d={MENISCUS_PATH_DESKTOP}
           transform="translate(1.5, 2.5)"
           fill="none"
@@ -148,6 +332,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Soft Cyan Water-Lens Halo */}
         <path
+          ref={(el) => { desktopPathsRef.current[1] = el; }}
           d={MENISCUS_PATH_DESKTOP}
           fill="none"
           stroke="rgba(165, 243, 252, 0.22)"
@@ -158,6 +343,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Crisp Specular Rim Highlight */}
         <path
+          ref={(el) => { desktopPathsRef.current[2] = el; }}
           d={MENISCUS_PATH_DESKTOP}
           fill="none"
           stroke="url(#meniscusSpecular)"
@@ -167,6 +353,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Subtle Secondary Double-Pane Glass Edge */}
         <path
+          ref={(el) => { desktopPathsRef.current[3] = el; }}
           d={MENISCUS_PATH_DESKTOP}
           transform="translate(-1.5, -2.5)"
           fill="none"
@@ -209,6 +396,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
           <div className="md:hidden my-5 -mx-2" aria-hidden="true">
             <svg viewBox="0 0 700 48" preserveAspectRatio="none" className="w-full h-7 overflow-visible">
               <path
+                ref={(el) => { mobilePathsRef.current[0] = el; }}
                 d={MENISCUS_PATH_MOBILE}
                 transform="translate(0, 2)"
                 fill="none"
@@ -216,6 +404,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
                 strokeWidth="3.5"
               />
               <path
+                ref={(el) => { mobilePathsRef.current[1] = el; }}
                 d={MENISCUS_PATH_MOBILE}
                 fill="none"
                 stroke="rgba(255, 255, 255, 0.65)"
