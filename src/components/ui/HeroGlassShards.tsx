@@ -15,59 +15,92 @@ interface HeroGlassShardsProps {
   scrollToSection: (id: string) => void;
 }
 
-const MENISCUS_PATH_DESKTOP =
-  'M -10,392 C 135,396 175,332 285,340 C 398,348 424,382 522,340 C 606,304 668,334 712,268 C 750,210 698,118 746,48 C 764,22 778,8 786,-8';
-
-const MENISCUS_PATH_MOBILE =
-  'M -10,24 C 120,44 220,6 340,28 C 460,48 580,10 710,26';
-
-/** Build an organic travelling-wave desktop meniscus path for the current phase & shake state. */
-function buildDesktopMeniscusPath(phase: number, ampY: number, ampX: number, sloshX: number): string {
-  const wave = (idx: number) =>
-    ampY * (Math.sin(phase - idx * 0.68) + 0.42 * Math.cos(phase * 1.37 + idx * 0.95));
-  const sway = (idx: number) =>
-    ampX * Math.sin(phase * 0.85 + idx * 0.75) + sloshX;
-
-  const y0 = (392 + wave(0)).toFixed(1);
-  const y1 = (396 + wave(1)).toFixed(1);
-  const y2 = (332 + wave(2)).toFixed(1);
-  const y3 = (340 + wave(3)).toFixed(1);
-  const y4 = (348 + wave(4)).toFixed(1);
-  const y5 = (382 + wave(5)).toFixed(1);
-  const y6 = (340 + wave(6)).toFixed(1);
-  const y7 = (304 + wave(7)).toFixed(1);
-  const y8 = (334 + wave(8)).toFixed(1);
-  const x9 = (712 + sway(1)).toFixed(1);
-  const y9 = (268 + wave(9) * 0.75).toFixed(1);
-  const x10 = (750 + sway(2) * 0.85).toFixed(1);
-  const y10 = (210 + wave(10) * 0.6).toFixed(1);
-  const x11 = (698 + sway(3) * 0.7).toFixed(1);
-  const y11 = (118 + wave(11) * 0.5).toFixed(1);
-  const x12 = (746 + sway(4) * 0.5).toFixed(1);
-  const y12 = (48 + wave(12) * 0.35).toFixed(1);
-  const x13 = (764 + sway(5) * 0.35).toFixed(1);
-  const x14 = (778 + sway(6) * 0.2).toFixed(1);
-  const x15 = (786 + sway(7) * 0.1).toFixed(1);
-
-  return `M -10,${y0} C 135,${y1} 175,${y2} 285,${y3} C 398,${y4} 424,${y5} 522,${y6} C 606,${y7} 668,${y8} ${x9},${y9} C ${x10},${y10} ${x11},${y11} ${x12},${y12} C ${x13},22 ${x14},8 ${x15},-8`;
+interface Point2D {
+  x: number;
+  y: number;
 }
 
-/** Build an organic travelling-wave mobile meniscus path for the current phase & shake state. */
-function buildMobileMeniscusPath(phase: number, ampY: number): string {
-  const mAmp = ampY * 0.85;
-  const wave = (idx: number) =>
-    mAmp * (Math.sin(phase - idx * 0.85) + 0.35 * Math.cos(phase * 1.3 + idx));
+/**
+ * Convert a closed loop of points into a smooth cubic Bezier SVG path (Catmull-Rom spline).
+ * Guarantees continuous C1 tangents so the liquid meniscus never shows sharp kinks.
+ */
+function pointsToSmoothClosedPath(pts: Point2D[], tension = 0.22): string {
+  const n = pts.length;
+  if (n < 3) return '';
 
-  const y0 = (24 + wave(0) * 0.5).toFixed(1);
-  const y1 = (44 + wave(1)).toFixed(1);
-  const y2 = (6 + wave(2)).toFixed(1);
-  const y3 = (28 + wave(3)).toFixed(1);
-  const y4 = (48 + wave(4)).toFixed(1);
-  const y5 = (10 + wave(5)).toFixed(1);
-  const y6 = (26 + wave(6) * 0.5).toFixed(1);
+  let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const p3 = pts[(i + 2) % n];
 
-  return `M -10,${y0} C 120,${y1} 220,${y2} 340,${y3} C 460,${y4} 580,${y5} 710,${y6}`;
+    const cp1x = p1.x + (p2.x - p0.x) * tension;
+    const cp1y = p1.y + (p2.y - p0.y) * tension;
+    const cp2x = p2.x - (p3.x - p1.x) * tension;
+    const cp2y = p2.y - (p3.y - p1.y) * tension;
+
+    d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return `${d} Z`;
 }
+
+/**
+ * Generate a single organic trapped-water sheet that slowly roams along the
+ * container boundaries and spreads naturally across the full frame.
+ */
+function buildRoamingLiquidPath(
+  width: number,
+  height: number,
+  tourPhase: number,
+  ripplePhase: number,
+  shakeEnergy: number,
+  sloshX: number,
+  sloshY: number
+): string {
+  const numPts = 12;
+
+  // Center of the liquid sheet glides slowly along the outer perimeter/boundaries
+  const cx =
+    width * 0.5 +
+    width * 0.38 * Math.cos(tourPhase) +
+    width * 0.08 * Math.sin(tourPhase * 1.7) +
+    sloshX * 2.2;
+  const cy =
+    height * 0.5 +
+    height * 0.36 * Math.sin(tourPhase * 0.82) +
+    height * 0.08 * Math.cos(tourPhase * 1.45) +
+    sloshY * 1.8;
+
+  // Large organic radii so the liquid spans and spreads across different regions of the frame
+  const baseRx = width * (0.44 + 0.08 * Math.sin(tourPhase * 0.63));
+  const baseRy = height * (0.46 + 0.09 * Math.cos(tourPhase * 0.71));
+
+  const rippleAmp = 0.045 + shakeEnergy * 0.14;
+  const pts: Point2D[] = [];
+
+  for (let i = 0; i < numPts; i++) {
+    const theta = (i / numPts) * Math.PI * 2;
+
+    // Low-order surface-tension harmonics for natural spreading & boundary hugging
+    const organicStretch =
+      1 +
+      0.16 * Math.cos(2 * theta - tourPhase * 0.9) +
+      0.11 * Math.sin(3 * theta + tourPhase * 0.65) +
+      rippleAmp * Math.sin(4 * theta - ripplePhase) +
+      rippleAmp * 0.6 * Math.cos(2 * theta + ripplePhase * 1.35);
+
+    pts.push({
+      x: cx + baseRx * organicStretch * Math.cos(theta),
+      y: cy + baseRy * organicStretch * Math.sin(theta),
+    });
+  }
+
+  return pointsToSmoothClosedPath(pts);
+}
+
+const INITIAL_DESKTOP_LIQUID = buildRoamingLiquidPath(1200, 620, 0.4, 0, 0, 0, 0);
+const INITIAL_MOBILE_LIQUID = buildRoamingLiquidPath(700, 900, 0.4, 0, 0, 0, 0);
 
 export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
   onOpenResumeModal,
@@ -89,13 +122,15 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
-    let phase = 0;
+    let tourPhase = 0.4;
+    let ripplePhase = 0;
     let shakeEnergy = 0;
     let targetShake = 0;
     let sloshTargetX = 0;
+    let sloshTargetY = 0;
     let sloshX = 0;
+    let sloshY = 0;
 
-    // Low-pass gravity baseline for devices that only report accelerationIncludingGravity
     let gravX = 0;
     let gravY = 0;
     let gravZ = 0;
@@ -133,13 +168,13 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
       }
 
       const magnitude = Math.hypot(ax, ay, az);
-      // Ignore tiny sensor noise (< 1.2 m/s^2); scale up to 1.0 for vigorous shakes (~16 m/s^2)
       if (magnitude > 1.2) {
         const normalized = Math.min(1, (magnitude - 1.2) / 14.5);
         if (normalized > targetShake) {
           targetShake = normalized;
         }
-        sloshTargetX = Math.max(-18, Math.min(18, ax * 1.4));
+        sloshTargetX = Math.max(-28, Math.min(28, ax * 1.8));
+        sloshTargetY = Math.max(-22, Math.min(22, ay * 1.5));
       }
     };
 
@@ -147,7 +182,6 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
       window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
     };
 
-    // Android Chrome & most browsers allow devicemotion immediately; iOS 13+ requires a gesture
     const DeviceMotionCtor = window.DeviceMotionEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     } | undefined;
@@ -161,7 +195,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
           if (state === 'granted') attachMotionListener();
         })
         .catch(() => {
-          // Permission denied or unsupported; natural slow wave continues
+          // Permission denied or unsupported; natural slow boundary movement continues
         });
     };
 
@@ -175,35 +209,50 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Fast attack when shaken, smooth natural damping back to calm baseline
       if (targetShake > shakeEnergy) {
         shakeEnergy += (targetShake - shakeEnergy) * Math.min(1, dt * 12);
       } else {
-        shakeEnergy += (targetShake - shakeEnergy) * Math.min(1, dt * 2.2);
+        shakeEnergy += (targetShake - shakeEnergy) * Math.min(1, dt * 2.0);
       }
       targetShake *= Math.pow(0.18, dt);
-      sloshX += (sloshTargetX - sloshX) * Math.min(1, dt * 8);
+      sloshX += (sloshTargetX - sloshX) * Math.min(1, dt * 7);
+      sloshY += (sloshTargetY - sloshY) * Math.min(1, dt * 7);
       sloshTargetX *= Math.pow(0.12, dt);
+      sloshTargetY *= Math.pow(0.12, dt);
 
-      // Slow natural pace at rest / on laptop (0.9 rad/s); faster when shaken on phone (up to ~5.9 rad/s)
-      const speed = 0.9 + shakeEnergy * 5.0;
-      phase += dt * speed;
+      // Very slow natural boundary tour at rest / on laptop (~0.14 rad/s); faster when shaken on phone
+      tourPhase += dt * (0.14 + shakeEnergy * 1.15);
+      // Gentle surface ripple at rest (0.75 rad/s); rapid slosh when shaken (up to ~6.2 rad/s)
+      ripplePhase += dt * (0.75 + shakeEnergy * 5.4);
 
-      const ampY = 5.5 + shakeEnergy * 16.5;
-      const ampX = 3.5 + shakeEnergy * 13.5;
-
-      const desktopPath = buildDesktopMeniscusPath(phase, ampY, ampX, sloshX);
+      const desktopPath = buildRoamingLiquidPath(
+        1200,
+        620,
+        tourPhase,
+        ripplePhase,
+        shakeEnergy,
+        sloshX,
+        sloshY
+      );
       for (const pathEl of desktopPathsRef.current) {
         if (pathEl) pathEl.setAttribute('d', desktopPath);
       }
 
-      const mobilePath = buildMobileMeniscusPath(phase, ampY);
+      const mobilePath = buildRoamingLiquidPath(
+        700,
+        900,
+        tourPhase,
+        ripplePhase,
+        shakeEnergy,
+        sloshX,
+        sloshY
+      );
       for (const pathEl of mobilePathsRef.current) {
         if (pathEl) pathEl.setAttribute('d', mobilePath);
       }
 
       if (displacementRef.current) {
-        const scale = 14 + Math.sin(phase * 0.7) * 2.5 + shakeEnergy * 18;
+        const scale = 14 + Math.sin(ripplePhase * 0.7) * 2.5 + shakeEnergy * 20;
         displacementRef.current.setAttribute('scale', scale.toFixed(1));
       }
 
@@ -298,7 +347,7 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
         className="absolute inset-[1px] rounded-[27px] sm:rounded-[31px] pointer-events-none border border-white/10"
       />
 
-      {/* Single Continuous Organic Meniscus / Water-Flow Line (Desktop) */}
+      {/* Full-Frame Roaming Liquid Sheet (Desktop) */}
       <motion.svg
         aria-hidden="true"
         viewBox="0 0 1200 620"
@@ -313,15 +362,27 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
             <stop offset="70%" stopColor="rgba(255,255,255,0.9)" />
             <stop offset="100%" stopColor="rgba(255,255,255,0.5)" />
           </linearGradient>
+          <radialGradient id="liquidBodySheen" cx="45%" cy="45%" r="65%">
+            <stop offset="0%" stopColor="rgba(255,255,255,0.03)" />
+            <stop offset="70%" stopColor="rgba(165,243,252,0.045)" />
+            <stop offset="100%" stopColor="rgba(0,210,255,0.08)" />
+          </radialGradient>
           <filter id="meniscusGlow" x="-10%" y="-10%" width="120%" height="120%">
             <feGaussianBlur stdDeviation="2.5" />
           </filter>
         </defs>
 
-        {/* Depth / Refraction Shadow under Meniscus */}
+        {/* Subtle Liquid Body Sheen */}
         <path
           ref={(el) => { desktopPathsRef.current[0] = el; }}
-          d={MENISCUS_PATH_DESKTOP}
+          d={INITIAL_DESKTOP_LIQUID}
+          fill="url(#liquidBodySheen)"
+        />
+
+        {/* Depth / Refraction Shadow under Meniscus */}
+        <path
+          ref={(el) => { desktopPathsRef.current[1] = el; }}
+          d={INITIAL_DESKTOP_LIQUID}
           transform="translate(1.5, 2.5)"
           fill="none"
           stroke="rgba(3, 8, 22, 0.45)"
@@ -332,8 +393,8 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Soft Cyan Water-Lens Halo */}
         <path
-          ref={(el) => { desktopPathsRef.current[1] = el; }}
-          d={MENISCUS_PATH_DESKTOP}
+          ref={(el) => { desktopPathsRef.current[2] = el; }}
+          d={INITIAL_DESKTOP_LIQUID}
           fill="none"
           stroke="rgba(165, 243, 252, 0.22)"
           strokeWidth="6"
@@ -343,8 +404,8 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Crisp Specular Rim Highlight */}
         <path
-          ref={(el) => { desktopPathsRef.current[2] = el; }}
-          d={MENISCUS_PATH_DESKTOP}
+          ref={(el) => { desktopPathsRef.current[3] = el; }}
+          d={INITIAL_DESKTOP_LIQUID}
           fill="none"
           stroke="url(#meniscusSpecular)"
           strokeWidth="1.75"
@@ -353,8 +414,8 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
 
         {/* Subtle Secondary Double-Pane Glass Edge */}
         <path
-          ref={(el) => { desktopPathsRef.current[3] = el; }}
-          d={MENISCUS_PATH_DESKTOP}
+          ref={(el) => { desktopPathsRef.current[4] = el; }}
+          d={INITIAL_DESKTOP_LIQUID}
           transform="translate(-1.5, -2.5)"
           fill="none"
           stroke="rgba(255, 255, 255, 0.18)"
@@ -363,11 +424,40 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
         />
       </motion.svg>
 
+      {/* Full-Frame Roaming Liquid Sheet (Mobile) */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 700 900"
+        preserveAspectRatio="none"
+        className="md:hidden absolute inset-0 w-full h-full pointer-events-none z-10"
+      >
+        <path
+          ref={(el) => { mobilePathsRef.current[0] = el; }}
+          d={INITIAL_MOBILE_LIQUID}
+          fill="rgba(165, 243, 252, 0.04)"
+        />
+        <path
+          ref={(el) => { mobilePathsRef.current[1] = el; }}
+          d={INITIAL_MOBILE_LIQUID}
+          transform="translate(1, 2)"
+          fill="none"
+          stroke="rgba(3, 8, 22, 0.45)"
+          strokeWidth="4"
+        />
+        <path
+          ref={(el) => { mobilePathsRef.current[2] = el; }}
+          d={INITIAL_MOBILE_LIQUID}
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.65)"
+          strokeWidth="1.6"
+        />
+      </svg>
+
       {/* Main Content Grid */}
       <div className="relative z-20 w-full grid grid-cols-1 md:grid-cols-12 min-h-[540px] lg:min-h-[580px]">
         {/* LEFT COLUMN: Identity, Tagline, Bio, CTAs & Location */}
         <div className="md:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-12">
-          {/* Upper Region (Above Meniscus) */}
+          {/* Upper Region */}
           <div className="space-y-4">
             <div className="space-y-3">
               <div>
@@ -392,29 +482,8 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
             </div>
           </div>
 
-          {/* Mobile Meniscus Divider */}
-          <div className="md:hidden my-5 -mx-2" aria-hidden="true">
-            <svg viewBox="0 0 700 48" preserveAspectRatio="none" className="w-full h-7 overflow-visible">
-              <path
-                ref={(el) => { mobilePathsRef.current[0] = el; }}
-                d={MENISCUS_PATH_MOBILE}
-                transform="translate(0, 2)"
-                fill="none"
-                stroke="rgba(3, 8, 22, 0.45)"
-                strokeWidth="3.5"
-              />
-              <path
-                ref={(el) => { mobilePathsRef.current[1] = el; }}
-                d={MENISCUS_PATH_MOBILE}
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.65)"
-                strokeWidth="1.5"
-              />
-            </svg>
-          </div>
-
-          {/* Lower Region (Below Meniscus) */}
-          <div className="md:pt-12 space-y-5">
+          {/* Lower Region */}
+          <div className="pt-8 md:pt-12 space-y-5">
             <p className="text-slate-200/90 text-sm sm:text-base font-sans leading-relaxed max-w-xl">
               Undergraduate engineer at Padre Conceicao College of Engineering learning through building real systems — from full-stack web architectures and deep learning models to agentic LLM workflows.
             </p>
