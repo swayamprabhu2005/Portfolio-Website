@@ -362,66 +362,85 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
             <stop offset="70%" stopColor="rgba(255,255,255,0.9)" />
             <stop offset="100%" stopColor="rgba(255,255,255,0.5)" />
           </linearGradient>
-          <radialGradient id="liquidBodySheen" cx="45%" cy="45%" r="65%">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.03)" />
-            <stop offset="70%" stopColor="rgba(165,243,252,0.045)" />
-            <stop offset="100%" stopColor="rgba(0,210,255,0.08)" />
+          <radialGradient id="liquidBodySheen" cx="45%" cy="45%" r="68%">
+            <stop offset="0%" stopColor="rgba(224,242,254,0.035)" />
+            <stop offset="65%" stopColor="rgba(125,211,252,0.06)" />
+            <stop offset="100%" stopColor="rgba(0,210,255,0.11)" />
           </radialGradient>
           <filter id="meniscusGlow" x="-10%" y="-10%" width="120%" height="120%">
             <feGaussianBlur stdDeviation="2.5" />
           </filter>
+          <filter id="maskFeather" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="44" />
+          </filter>
+          {/* Soft-dim the meniscus rim behind the text block so it never slashes through typography */}
+          <mask id="desktopTextSafeMask" maskUnits="userSpaceOnUse">
+            <rect x="0" y="0" width="1200" height="620" fill="white" />
+            <rect
+              x="45"
+              y="55"
+              width="585"
+              height="500"
+              rx="56"
+              fill="#363636"
+              filter="url(#maskFeather)"
+            />
+          </mask>
         </defs>
 
-        {/* Subtle Liquid Body Sheen */}
+        {/* Subtle Refractive Water Body Tint */}
         <path
           ref={(el) => { desktopPathsRef.current[0] = el; }}
           d={INITIAL_DESKTOP_LIQUID}
           fill="url(#liquidBodySheen)"
         />
 
-        {/* Depth / Refraction Shadow under Meniscus */}
-        <path
-          ref={(el) => { desktopPathsRef.current[1] = el; }}
-          d={INITIAL_DESKTOP_LIQUID}
-          transform="translate(1.5, 2.5)"
-          fill="none"
-          stroke="rgba(3, 8, 22, 0.45)"
-          strokeWidth="4.5"
-          strokeLinecap="round"
-          filter="url(#meniscusGlow)"
-        />
+        {/* Meniscus Rim Layers (bright along outer boundaries & negative space, softly dimmed behind text) */}
+        <g mask="url(#desktopTextSafeMask)">
+          {/* Depth / Refraction Shadow under Meniscus */}
+          <path
+            ref={(el) => { desktopPathsRef.current[1] = el; }}
+            d={INITIAL_DESKTOP_LIQUID}
+            transform="translate(1.5, 2.5)"
+            fill="none"
+            stroke="rgba(3, 8, 22, 0.45)"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            filter="url(#meniscusGlow)"
+          />
 
-        {/* Soft Cyan Water-Lens Halo */}
-        <path
-          ref={(el) => { desktopPathsRef.current[2] = el; }}
-          d={INITIAL_DESKTOP_LIQUID}
-          fill="none"
-          stroke="rgba(165, 243, 252, 0.22)"
-          strokeWidth="6"
-          strokeLinecap="round"
-          filter="url(#meniscusGlow)"
-        />
+          {/* Soft Cyan Water-Lens Halo */}
+          <path
+            ref={(el) => { desktopPathsRef.current[2] = el; }}
+            d={INITIAL_DESKTOP_LIQUID}
+            fill="none"
+            stroke="rgba(165, 243, 252, 0.24)"
+            strokeWidth="6"
+            strokeLinecap="round"
+            filter="url(#meniscusGlow)"
+          />
 
-        {/* Crisp Specular Rim Highlight */}
-        <path
-          ref={(el) => { desktopPathsRef.current[3] = el; }}
-          d={INITIAL_DESKTOP_LIQUID}
-          fill="none"
-          stroke="url(#meniscusSpecular)"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-        />
+          {/* Crisp Specular Rim Highlight */}
+          <path
+            ref={(el) => { desktopPathsRef.current[3] = el; }}
+            d={INITIAL_DESKTOP_LIQUID}
+            fill="none"
+            stroke="url(#meniscusSpecular)"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          />
 
-        {/* Subtle Secondary Double-Pane Glass Edge */}
-        <path
-          ref={(el) => { desktopPathsRef.current[4] = el; }}
-          d={INITIAL_DESKTOP_LIQUID}
-          transform="translate(-1.5, -2.5)"
-          fill="none"
-          stroke="rgba(255, 255, 255, 0.18)"
-          strokeWidth="0.75"
-          strokeLinecap="round"
-        />
+          {/* Subtle Secondary Double-Pane Glass Edge */}
+          <path
+            ref={(el) => { desktopPathsRef.current[4] = el; }}
+            d={INITIAL_DESKTOP_LIQUID}
+            transform="translate(-1.5, -2.5)"
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.18)"
+            strokeWidth="0.75"
+            strokeLinecap="round"
+          />
+        </g>
       </motion.svg>
 
       {/* Full-Frame Roaming Liquid Sheet (Mobile) */}
@@ -431,26 +450,45 @@ export const HeroGlassShards: React.FC<HeroGlassShardsProps> = ({
         preserveAspectRatio="none"
         className="md:hidden absolute inset-0 w-full h-full pointer-events-none z-10"
       >
+        <defs>
+          <filter id="mobileMaskFeather" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="36" />
+          </filter>
+          <mask id="mobileTextSafeMask" maskUnits="userSpaceOnUse">
+            <rect x="0" y="0" width="700" height="900" fill="white" />
+            <rect
+              x="30"
+              y="40"
+              width="640"
+              height="440"
+              rx="48"
+              fill="#3A3A3A"
+              filter="url(#mobileMaskFeather)"
+            />
+          </mask>
+        </defs>
         <path
           ref={(el) => { mobilePathsRef.current[0] = el; }}
           d={INITIAL_MOBILE_LIQUID}
-          fill="rgba(165, 243, 252, 0.04)"
+          fill="rgba(125, 211, 252, 0.06)"
         />
-        <path
-          ref={(el) => { mobilePathsRef.current[1] = el; }}
-          d={INITIAL_MOBILE_LIQUID}
-          transform="translate(1, 2)"
-          fill="none"
-          stroke="rgba(3, 8, 22, 0.45)"
-          strokeWidth="4"
-        />
-        <path
-          ref={(el) => { mobilePathsRef.current[2] = el; }}
-          d={INITIAL_MOBILE_LIQUID}
-          fill="none"
-          stroke="rgba(255, 255, 255, 0.65)"
-          strokeWidth="1.6"
-        />
+        <g mask="url(#mobileTextSafeMask)">
+          <path
+            ref={(el) => { mobilePathsRef.current[1] = el; }}
+            d={INITIAL_MOBILE_LIQUID}
+            transform="translate(1, 2)"
+            fill="none"
+            stroke="rgba(3, 8, 22, 0.45)"
+            strokeWidth="4"
+          />
+          <path
+            ref={(el) => { mobilePathsRef.current[2] = el; }}
+            d={INITIAL_MOBILE_LIQUID}
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.72)"
+            strokeWidth="1.6"
+          />
+        </g>
       </svg>
 
       {/* Main Content Grid */}
