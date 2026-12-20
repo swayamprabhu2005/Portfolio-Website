@@ -92,6 +92,29 @@
   box-shadow: 0 0 0 2px #0B132B, 0 0 0 4px #00D2FF;
 }
 
+/* Trapped-Water Glassmorphic Hero Utilities */
+.water-glass-pane {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(11, 19, 43, 0.34) 48%,
+    rgba(0, 210, 255, 0.06) 100%
+  );
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+}
+
+.water-refraction-layer {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@supports (backdrop-filter: url(#water-meniscus-refraction)) {
+  .water-refraction-layer {
+    backdrop-filter: url(#water-meniscus-refraction) blur(1.5px) saturate(125%);
+  }
+}
+
 /* Floating Animation Keyframes for Interconnected Bubbles */
 @keyframes bubble-float-1 {
   0%, 100% {
